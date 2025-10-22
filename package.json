@@ -1,17 +1,13 @@
 {
   "name": "minesweeper",
-  "module": "index.ts",
-  "type": "module",
   "private": true,
-  "devDependencies": {
-    "@types/bun": "latest"
-  },
-  "peerDependencies": {
-    "typescript": "^5"
-  },
   "scripts": {
     "build": "cd frontend && bun run build",
     "serve": "bun run backend/server.ts",
     "start": "bun run build && bun run serve"
-  }
+  },
+  "workspaces": [
+    "frontend",
+    "backend"
+  ]
 }

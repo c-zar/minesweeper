@@ -1,184 +1,121 @@
-<script>
-	// Game configuration
-	const ROWS = 20;
-	const COLS = 20;
-	const MINES = 15;
+<script lang="ts">
+	let visibleBoard: string[][] = $state([]);
+	let loading = $state(true);
+	let error = $state(null);
 
-	// Game state using 2D array of numbers
-	// -1 = mine, 0-8 = number of adjacent mines
-	let gameBoard = $state(createEmptyBoard());
-	let visibleBoard = $state(createVisibleBoard());
-	let gameStatus = $state('playing'); // 'playing', 'won', 'lost'
-	let flaggedCells = $state(new Set());
-	let firstClick = $state(true);
+	const API_BASE = 'http://localhost:3000/api';
 
-	function createEmptyBoard() {
-		return Array(ROWS)
-			.fill()
-			.map(() => Array(COLS).fill(0));
-	}
+	$effect(() => {
+		fetchGameState();
+	});
 
-	function createVisibleBoard() {
-		return Array(ROWS)
-			.fill()
-			.map(() => Array(COLS).fill('hidden'));
-	}
-
-	function placeMines(excludeRow, excludeCol) {
-		const mines = new Set();
-
-		while (mines.size < MINES) {
-			const row = Math.floor(Math.random() * ROWS);
-			const col = Math.floor(Math.random() * COLS);
-
-			// Don't place mine on first clicked cell
-			if (row === excludeRow && col === excludeCol) continue;
-
-			mines.add(`${row},${col}`);
-		}
-
-		// Reset board
-		gameBoard = createEmptyBoard();
-
-		// Place mines
-		mines.forEach((pos) => {
-			const [row, col] = pos.split(',').map(Number);
-			gameBoard[row][col] = -1;
-		});
-
-		// Calculate numbers
-		for (let row = 0; row < ROWS; row++) {
-			for (let col = 0; col < COLS; col++) {
-				if (gameBoard[row][col] !== -1) {
-					gameBoard[row][col] = countAdjacentMines(row, col);
-				}
-			}
+	async function apiCall(endpoint: string, method = 'GET', body: any = null) {
+		try {
+			const response = await fetch(`${API_BASE}${endpoint}`, {
+				method,
+				headers: { 'Content-Type': 'application/json' },
+				body: body ? JSON.stringify(body) : null
+			});
+			if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+			return await response.json();
+		} catch (err: any) {
+			error = err.message;
+			throw err;
 		}
 	}
 
-	function countAdjacentMines(row, col) {
-		let count = 0;
-		for (let r = row - 1; r <= row + 1; r++) {
-			for (let c = col - 1; c <= col + 1; c++) {
-				if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
-					if (gameBoard[r][c] === -1) count++;
-				}
-			}
-		}
-		return count;
+	function updateVisibleBoard(response: string[][]) {
+		visibleBoard = response;
 	}
 
-	function reveal(row, col) {
-		if (gameStatus !== 'playing') return;
-		if (visibleBoard[row][col] === 'revealed') return;
-		if (flaggedCells.has(`${row},${col}`)) return;
-
-		// Handle first click
-		if (firstClick) {
-			placeMines(row, col);
-			firstClick = false;
-		}
-
-		// Hit a mine
-		if (gameBoard[row][col] === -1) {
-			gameStatus = 'lost';
-			// Reveal all mines
-			for (let r = 0; r < ROWS; r++) {
-				for (let c = 0; c < COLS; c++) {
-					if (gameBoard[r][c] === -1) {
-						visibleBoard[r][c] = 'revealed';
-					}
-				}
-			}
-			return;
-		}
-
-		// Reveal cell
-		visibleBoard[row][col] = 'revealed';
-
-		// If it's a 0, reveal adjacent cells
-		if (gameBoard[row][col] === 0) {
-			for (let r = row - 1; r <= row + 1; r++) {
-				for (let c = col - 1; c <= col + 1; c++) {
-					if (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
-						if (visibleBoard[r][c] === 'hidden') {
-							reveal(r, c);
-						}
-					}
-				}
-			}
-		}
-
-		// Check win condition
-		checkWin();
-	}
-
-	function toggleFlag(row, col) {
-		if (gameStatus !== 'playing') return;
-		if (visibleBoard[row][col] === 'revealed') return;
-
-		const key = `${row},${col}`;
-		const newFlaggedCells = new Set(flaggedCells);
-		if (newFlaggedCells.has(key)) {
-			newFlaggedCells.delete(key);
-		} else {
-			newFlaggedCells.add(key);
-		}
-		flaggedCells = newFlaggedCells;
-	}
-
-	function checkWin() {
-		let hiddenCount = 0;
-		for (let row = 0; row < ROWS; row++) {
-			for (let col = 0; col < COLS; col++) {
-				if (visibleBoard[row][col] === 'hidden') {
-					hiddenCount++;
-				}
-			}
-		}
-		if (hiddenCount === MINES) {
-			gameStatus = 'won';
+	async function fetchGameState() {
+		loading = true;
+		error = null;
+		try {
+			const response = await apiCall('/game', 'GET');
+			updateVisibleBoard(response);
+		} catch (err: any) {
+			visibleBoard = [];
+		} finally {
+			loading = false;
 		}
 	}
 
-	function resetGame() {
-		gameBoard = createEmptyBoard();
-		visibleBoard = createVisibleBoard();
-		gameStatus = 'playing';
-		flaggedCells = new Set();
-		firstClick = true;
+	async function newGame() {
+		loading = true;
+		error = null;
+		try {
+			const response = await apiCall('/game/new', 'POST', {
+				rows: 20,
+				cols: 20,
+				mines: 15
+			});
+			updateVisibleBoard(response);
+		} catch (err) {
+			console.error(err);
+		} finally {
+			loading = false;
+		}
 	}
 
-	function getCellEmoji(row, col) {
-		const key = `${row},${col}`;
-
-		if (flaggedCells.has(key)) {
-			return '🚩';
+	async function reveal(row: number, col: number) {
+		if (!visibleBoard) return;
+		try {
+			const response = await apiCall('/game/reveal', 'POST', { row, col });
+			updateVisibleBoard(response);
+		} catch (err) {
+			console.error(err);
 		}
-
-		if (visibleBoard[row][col] === 'hidden') {
-			return '⬜';
-		}
-
-		if (gameBoard[row][col] === -1) {
-			return '💣';
-		}
-
-		if (gameBoard[row][col] === 0) {
-			return '⬛';
-		}
-
-		// Numbers 1-8
-		const numberEmojis = ['⬛', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣'];
-		return numberEmojis[gameBoard[row][col]];
 	}
 
-	function handleCellClick(row, col, event) {
-		// Left click to reveal
+	async function toggleFlag(row: number, col: number) {
+		if (!visibleBoard) return;
+		try {
+			const response = await apiCall('/game/flag', 'POST', { row, col });
+			updateVisibleBoard(response);
+		} catch (err) {
+			console.error(err);
+		}
+	}
+
+	function getCellDisplay(row: number, col: number) {
+		if (!visibleBoard || visibleBoard.length === 0) return '⬜';
+		const cellValue = visibleBoard[row]![col];
+		switch (cellValue) {
+			case '0':
+				return '⬜';
+			case 'f':
+				return '🚩';
+			case 'r':
+				return '⬛';
+			case 'm':
+				return '💣';
+			case '1':
+				return '1️⃣';
+			case '2':
+				return '2️⃣';
+			case '3':
+				return '3️⃣';
+			case '4':
+				return '4️⃣';
+			case '5':
+				return '5️⃣';
+			case '6':
+				return '6️⃣';
+			case '7':
+				return '7️⃣';
+			case '8':
+				return '8️⃣';
+			default:
+				return '❓';
+		}
+	}
+
+	function handleCellClick(row: number, col: number) {
 		reveal(row, col);
 	}
 
-	function handleRightClick(row, col, event) {
+	function handleRightClick(row: number, col: number, event: MouseEvent) {
 		event.preventDefault();
 		toggleFlag(row, col);
 	}
@@ -187,50 +124,55 @@
 <div class="minesweeper">
 	<div class="header">
 		<h1>💣 Minesweeper</h1>
-		<div class="game-info">
-			<div class="status">
-				{#if gameStatus === 'playing'}
-					🎮 Playing
-				{:else if gameStatus === 'won'}
-					🎉 You Won!
-				{:else}
-					💥 Game Over
-				{/if}
+		{#if error}
+			<div class="error">
+				❌ Error: {error}
+				<button onclick={newGame} class="retry-btn">🔄 Retry</button>
 			</div>
-			<div class="mines-count">
-				💣 {MINES - flaggedCells.size} left
+		{:else if loading}
+			<div class="loading">🎮 Loading...</div>
+		{:else if visibleBoard && visibleBoard.length > 0}
+			<div class="game-info">
+				<button onclick={newGame} class="new-game-btn"> 🆕 New Game </button>
 			</div>
-			<button onclick={resetGame} class="reset-btn"> 🔄 New Game </button>
-		</div>
+		{:else}
+			<div class="no-game">
+				<p>🎯 No game in progress</p>
+				<button onclick={newGame} class="new-game-btn"> 🆕 Start New Game </button>
+			</div>
+		{/if}
 	</div>
+</div>
 
+{#if visibleBoard && visibleBoard.length > 0 && !loading && !error}
 	<div
 		class="board"
 		role="application"
 		aria-label="Minesweeper game board"
 		oncontextmenu={(e) => e.preventDefault()}
 	>
-		{#each Array(ROWS) as _, row (row)}
+		{#each visibleBoard as rowArr, row (row)}
 			<div class="row">
-				{#each Array(COLS) as _, col (col)}
+				{#each rowArr as cell, col (`${row}-${col}`)}
 					<button
 						class="cell"
-						class:revealed={visibleBoard[row][col] === 'revealed'}
-						class:mine={visibleBoard[row][col] === 'revealed' && gameBoard[row][col] === -1}
-						onclick={(e) => handleCellClick(row, col, e)}
+						class:revealed={visibleBoard[row]![col] !== '0' && visibleBoard[row]![col] !== 'f'}
+						class:flagged={visibleBoard[row]![col] === 'f'}
+						class:mine={visibleBoard[row]![col] === 'm'}
+						aria-label="Cell at row {row + 1}, column {col + 1}"
+						onclick={() => handleCellClick(row, col)}
 						oncontextmenu={(e) => handleRightClick(row, col, e)}
 					>
-						{getCellEmoji(row, col)}
+						{getCellDisplay(row, col)}
 					</button>
 				{/each}
 			</div>
 		{/each}
 	</div>
-
 	<div class="instructions">
 		<p>🖱️ Left click to reveal • Right click to flag • 🎯 Find all mines!</p>
 	</div>
-</div>
+{/if}
 
 <style>
 	.minesweeper {
@@ -284,6 +226,89 @@
 		background: #45a049;
 	}
 
+	.new-game-btn {
+		background: #2196f3;
+		color: white;
+		border: none;
+		padding: 10px 15px;
+		border-radius: 5px;
+		cursor: pointer;
+		font-size: 1em;
+		font-weight: bold;
+		transition: background 0.3s;
+	}
+
+	.new-game-btn:hover {
+		background: #1976d2;
+	}
+
+	.no-game {
+		text-align: center;
+		padding: 20px;
+		background: #f5f5f5;
+		border-radius: 10px;
+		margin-bottom: 10px;
+	}
+
+	.no-game p {
+		margin: 0 0 15px 0;
+		font-size: 1.2em;
+		color: #666;
+	}
+
+	.new-game-btn {
+		background: #2196f3;
+		color: white;
+		border: none;
+		padding: 10px 15px;
+		border-radius: 5px;
+		cursor: pointer;
+		font-size: 1em;
+		font-weight: bold;
+		transition: background 0.3s;
+	}
+
+	.new-game-btn:hover {
+		background: #1976d2;
+	}
+
+	.no-game {
+		text-align: center;
+		padding: 20px;
+		background: #f5f5f5;
+		border-radius: 10px;
+		margin-bottom: 10px;
+	}
+
+	.no-game p {
+		margin: 0 0 15px 0;
+		font-size: 1.2em;
+		color: #666;
+	}
+
+	.loading {
+		font-size: 1.2em;
+		color: #666;
+	}
+
+	.error {
+		background: #ffebee;
+		color: #c62828;
+		padding: 10px;
+		border-radius: 5px;
+		margin-bottom: 10px;
+	}
+
+	.retry-btn {
+		margin-left: 10px;
+		background: #f44336;
+		color: white;
+		border: none;
+		padding: 5px 10px;
+		border-radius: 3px;
+		cursor: pointer;
+	}
+
 	.board {
 		display: inline-block;
 		border: 3px solid #333;
@@ -327,6 +352,10 @@
 
 	.cell.revealed:hover {
 		background: #f0f0f0;
+	}
+
+	.cell.flagged {
+		background: #ffeb3b;
 	}
 
 	.cell.mine {
