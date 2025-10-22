@@ -1,25 +1,31 @@
-﻿# sveltekit-mdsvex-starter-blog Development Guidelines
+﻿# Minesweeper Monorepo Development Guidelines
 
 Auto-generated from all feature plans. Last updated: 2025-10-15
 
+## Project Overview
+This is a monorepo for a Minesweeper game featuring:
+- **Frontend:** SvelteKit, fully static site generation.
+- **Backend:** Bun runtime with Express server.
+
 ## Active Technologies
-- [e.g., Python 3.11, Swift 5.9, Rust 1.75 or NEEDS CLARIFICATION] + [e.g., FastAPI, UIKit, LLVM or NEEDS CLARIFICATION] (004-refactor-the-codebase)
+- SvelteKit (frontend, static)
+- Bun + Express (backend)
+- Node.js (tooling)
 
 ## Project Structure
 ```
-backend/
-frontend/
-tests/
+backend/    # Bun + Express API
+frontend/   # SvelteKit static site
 ```
 
 ## Commands
-cd src; pytest; ruff check .
+- Frontend:  
+    `cd frontend && npm run build && npm run preview`
+- Backend:  
+    `cd backend && bun run start`
+- Monorepo:
+    `bun run start` - Builds the frontend. and starts the backend server.
 
 ## Code Style
-[e.g., Python 3.11, Swift 5.9, Rust 1.75 or NEEDS CLARIFICATION]: Follow standard conventions
-
-## Recent Changes
-- 004-refactor-the-codebase: Added [e.g., Python 3.11, Swift 5.9, Rust 1.75 or NEEDS CLARIFICATION] + [e.g., FastAPI, UIKit, LLVM or NEEDS CLARIFICATION]
-
-<!-- MANUAL ADDITIONS START -->
-<!-- MANUAL ADDITIONS END -->
+- Follow standard conventions for Svelte, JavaScript/TypeScript, and Bun/Express.
+- Python: Follow standard conventions (if used for tooling/tests).
