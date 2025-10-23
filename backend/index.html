@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>🎮 Minesweeper - DataStar</title>
+    <link rel="stylesheet" href="./src/style.css" />
+
+    <!-- DataStar Script -->
+    <script
+      type="module"
+      src="https://cdn.jsdelivr.net/gh/starfederation/datastar@1.0.0-RC.6/bundles/datastar.js"
+    ></script>
+  </head>
+  <body>
+    <div
+      id="app"
+      data-signals="{ visibleBoard: [], gameStatus: 'playing', gameMessage: '🎮 Loading game...', rows: 0, cols: 0, mines: 0 }"
+    >
+      <div class="minesweeper">
+        <div class="header">
+          <h1>💣 Minesweeper</h1>
+
+          <!-- Status area -->
+          <div class="status-area">
+            <div class="message" data-text="$gameMessage"></div>
+            <div class="game-status">
+              Status:
+              <span
+                data-text="$gameStatus === 'won' ? '🎉 Won!' : $gameStatus === 'lost' ? '💥 Lost!' : '🎮 Playing'"
+              ></span>
+            </div>
+          </div>
+
+          <!-- Controls -->
+          <div class="controls">
+            <button class="btn btn-primary" data-on:click="@get('/api/game/action?action=new')">
+              🆕 New Game
+            </button>
+            <button class="btn btn-secondary" data-on:click="@get('/api/game/action?action=reset')">
+              🔄 Reset
+            </button>
+          </div>
+        </div>
+
+        <div
+          id="board-container"
+          class="board-container"
+          data-init="@get('/api/game/stream', {openWhenHidden: true})"
+        >
+          <div class="loading">🎮 Loading game board...</div>
+          <button data-on:click="@get('/test-sse')">Test SSE</button>
+        </div>
+
+        <!-- Instructions -->
+        <div class="instructions">
+          <p>🖱️ Left click to reveal • Right click to flag • 🎯 Find all mines!</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Initialize game helper functions -->
+    <script>
+      console.log("🎮 Minesweeper Datastar app initialized");
+
+      // Helper function to get emoji for cell display
+      window.getCellEmoji = (cell) => {
+        switch (cell) {
+          case "0":
+            return "⬜";
+          case "f":
+            return "🚩";
+          case "r":
+            return "⬛";
+          case "m":
+            return "💣";
+          default:
+            return cell >= "1" && cell <= "8" ? cell + "️⃣" : "❓";
+        }
+      };
+
+      console.log("✅ Datastar is active and processing data-init attributes");
+    </script>
+  </body>
+</html>

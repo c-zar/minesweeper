@@ -2,8 +2,9 @@ import express from "express";
 import type { Request, Response, NextFunction } from "express";
 import { join } from "path";
 import { fileURLToPath } from "url";
-import { MinesweeperGame } from "./game.ts";
-import type { GameState } from "./game.ts";
+import { MinesweeperGame } from "./game.js";
+import type { GameState } from "./game.js";
+import { ServerSentEventGenerator } from "@starfederation/datastar-sdk/node";
 
 // __dirname workaround for ESM
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
@@ -15,8 +16,74 @@ const gameManager = new MinesweeperGame();
 // Create a default game on startup
 gameManager.createGame(20, 20, 15);
 
-// Store connected SSE clients
-const connectedClients: Set<Response> = new Set();
+// Store connected SSE stream handlers
+const connectedStreams: Set<(signals: string, html?: string) => void> = new Set();
+
+// Helper function to get emoji for a cell
+function getCellEmoji(cell: string): string {
+    switch (cell) {
+        case '0':
+            return '⬜';
+        case 'f':
+            return '🚩';
+        case 'r':
+            return '⬛';
+        case 'm':
+            return '💣';
+        default:
+            return (cell >= '1' && cell <= '8') ? cell + '️⃣' : '❓';
+    }
+}
+
+// Helper function to render the board as HTML
+function renderBoard(gameState: GameState): string {
+    let html = '<div class="board" role="application" aria-label="Minesweeper game board">';
+
+    for (let row = 0; row < gameState.visibleBoard.length; row++) {
+        html += '<div class="row">';
+
+        for (let col = 0; col < gameState.visibleBoard[row].length; col++) {
+            const cell = gameState.visibleBoard[row][col];
+            const isRevealed = cell !== '0' && cell !== 'f';
+            const isFlagged = cell === 'f';
+            const isMine = cell === 'm';
+
+            const classes = [
+                'cell',
+                isRevealed ? 'revealed' : '',
+                isFlagged ? 'flagged' : '',
+                isMine ? 'mine' : ''
+            ].filter(Boolean).join(' ');
+
+            const emoji = getCellEmoji(cell);
+
+            html += `<button class="${classes}" data-on:click="@get('/api/game/action?action=reveal&row=${row}&col=${col}')" data-on:contextmenu="evt.preventDefault(); @get('/api/game/action?action=flag&row=${row}&col=${col}')" aria-label="Cell" title="Cell"><span>${emoji}</span></button>`;
+        }
+
+        html += '</div>';
+    }
+
+    html += '</div>';
+    return html;
+}
+
+// Broadcast game state update to all connected clients
+function broadcastGameStateUpdate(gameState: GameState) {
+    const boardHTML = renderBoard(gameState);
+    const signals = JSON.stringify({
+        visibleBoard: gameState.visibleBoard,
+        gameStatus: gameState.gameStatus,
+        gameMessage: '🎮 Updated!'
+    });
+    connectedStreams.forEach((streamHandler) => {
+        try {
+            streamHandler(signals, boardHTML);
+        } catch (error) {
+            console.error('Error broadcasting to stream:', error);
+            connectedStreams.delete(streamHandler);
+        }
+    });
+}
 
 // Middleware
 app.use(express.json());
@@ -29,105 +96,112 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     next();
 });
 
-// Helper function to render board as HTML
-function renderBoard(visibleBoard: string[][]): string {
-    return `<div class="board" role="application" aria-label="Minesweeper game board">
-        ${visibleBoard.map((row, rowIdx) => `
-            <div class="row">
-                ${row.map((cell, colIdx) => {
-        const cellEmoji = cell === '0' ? '⬜' :
-            cell === 'f' ? '🚩' :
-                cell === 'r' ? '⬛' :
-                    cell === 'm' ? '💣' :
-                        (cell >= '1' && cell <= '8') ? `${cell}️⃣` : '❓';
-        const revealed = cell !== '0' && cell !== 'f';
-        const flagged = cell === 'f';
-        const mine = cell === 'm';
-        return `<button
-                        class="cell${revealed ? ' revealed' : ''}${flagged ? ' flagged' : ''}${mine ? ' mine' : ''}"
-                        data-on-click="\$_row = ${rowIdx}; \$_col = ${colIdx}; @get('/api/game/action?action=reveal&row=${rowIdx}&col=${colIdx}')"
-                        data-on-contextmenu="event.preventDefault(); \$_row = ${rowIdx}; \$_col = ${colIdx}; @get('/api/game/action?action=flag&row=${rowIdx}&col=${colIdx}')"
-                        aria-label="Cell at row ${rowIdx + 1}, column ${colIdx + 1}"
-                    >${cellEmoji}</button>`;
-    }).join('')}
-            </div>
-        `).join('')}
-    </div>`;
-}
-
-// Helper function to send Datastar SSE signal update
-function sendDatastarSignalUpdate(res: Response, signals: Record<string, any>) {
-    res.write(`event: datastar-patch-signals\n`);
-    res.write(`data: signals ${JSON.stringify(signals)}\n\n`);
-}
-
-// Helper function to send Datastar SSE element patch
-function sendDatastarElementPatch(res: Response, elements: string, options?: { selector?: string; mode?: string }) {
-    res.write(`event: datastar-patch-elements\n`);
-    if (options?.selector) res.write(`data: selector ${options.selector}\n`);
-    if (options?.mode) res.write(`data: mode ${options.mode}\n`);
-    res.write(`data: elements ${elements.replace(/\n/g, '\ndata: ')}\n\n`);
-}
-
-// Helper function to broadcast Datastar SSE update to all connected clients
-function broadcastGameStateUpdate(gameState: GameState) {
-    const message = `event: datastar-patch-signals\ndata: signals ${JSON.stringify({ visibleBoard: gameState.visibleBoard, gameStatus: gameState.gameStatus })}\n\n`;
-
-    // Send update to all connected clients
-    connectedClients.forEach((client) => {
-        try {
-            client.write(message);
-        } catch (error) {
-            // Client might have disconnected, remove it
-            connectedClients.delete(client);
-        }
-    });
-}
-
 // API Routes - SSE Endpoints for Datastar
 
-// GET /api/game - Connect to SSE stream and receive live updates
-app.get("/api/game", (req: Request, res: Response) => {
-    // Set up SSE headers
-    res.set({
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
-    });
-    res.flushHeaders();
+// GET /test-sse - Test SSE endpoint to verify event format
+app.get("/test-sse", (req: Request, res: Response) => {
+    console.log('✅ Test SSE endpoint called');
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
 
-    // Send current game state immediately
-    const gameState = gameManager.getGame();
-    if (gameState) {
-        // Send board HTML
-        sendDatastarElementPatch(res, renderBoard(gameState.visibleBoard), {
-            selector: '#game-board',
-            mode: 'inner'
-        });
+    // Send test signal patch manually formatted
+    const event1 = 'event: datastar-patch-signals\ndata: {"testMessage": "Hello from SSE"}\n\n';
+    res.write(event1);
+    console.log('📤 Sent test SSE signal event:', event1);
 
-        // Send signals
-        sendDatastarSignalUpdate(res, {
-            visibleBoard: gameState.visibleBoard,
-            gameStatus: gameState.gameStatus,
-            message: '🎮 Game loaded!'
-        });
-    }
-
-    // Add this client to the connected clients set
-    connectedClients.add(res);
-
-    // Handle client disconnect
-    req.on('close', () => {
-        connectedClients.delete(res);
-    });
-
-    res.on('error', () => {
-        connectedClients.delete(res);
-    });
+    setTimeout(() => {
+        const event2 = 'event: datastar-patch-signals\ndata: {"testMessage": "Second message"}\n\n';
+        res.write(event2);
+        console.log('📤 Sent second SSE event:', event2);
+        res.end();
+    }, 2000);
 });
 
-// GET /api/game/action - Handle game actions while keeping SSE stream open
+// GET /api/game - Get current game state (JSON response)
+app.get("/api/game", (req: Request, res: Response) => {
+    const gameState = gameManager.getGame();
+    if (gameState) {
+        res.json({
+            visibleBoard: gameState.visibleBoard,
+            gameStatus: gameState.gameStatus,
+            message: '🎮 Game loaded!',
+            rows: gameState.rows,
+            cols: gameState.cols,
+            mines: gameState.mines
+        });
+    } else {
+        res.status(404).json({ error: "No game found" });
+    }
+});
+
+// GET /api/game/stream - SSE stream for live updates
+app.get("/api/game/stream", (req: Request, res: Response) => {
+    console.log('\n✅ SSE /api/game/stream connection opened');
+    console.log('   Headers:', Object.keys(req.headers));
+
+    ServerSentEventGenerator.stream(req, res, (stream) => {
+        console.log('📡 ServerSentEventGenerator stream callback activated');
+        console.log('   Response headers set:', res.getHeaders());
+
+        const gameState = gameManager.getGame();
+        if (gameState) {
+            console.log('📦 Sending initial game state...');
+            console.log('   visibleBoard size:', gameState.visibleBoard.length, 'x', gameState.visibleBoard[0]?.length);
+
+            // Send initial signal patches
+            console.log('📤 Calling stream.patchSignals()...');
+            stream.patchSignals(JSON.stringify({
+                visibleBoard: gameState.visibleBoard,
+                gameStatus: gameState.gameStatus,
+                gameMessage: '🎮 Game loaded!',
+                rows: gameState.rows,
+                cols: gameState.cols,
+                mines: gameState.mines
+            }));
+            console.log('✅ patchSignals completed');
+
+            // Send initial board HTML
+            const boardHTML = renderBoard(gameState);
+            console.log('📤 Calling stream.patchElements()...');
+            console.log('   Board HTML length:', boardHTML.length);
+            stream.patchElements(boardHTML, {
+                selector: '#board-container',
+                mode: 'inner'
+            });
+            console.log('✅ patchElements completed');
+        }
+
+        // Create a stream handler for this client
+        const streamHandler = (signals: string, html?: string) => {
+            console.log('📡 Broadcasting to stream:', { signalsLength: signals.length, hasHtml: !!html });
+            stream.patchSignals(signals);
+            if (html) {
+                stream.patchElements(html, {
+                    selector: '#board-container',
+                    mode: 'inner'
+                });
+            }
+        };
+
+        // Add to connected streams
+        connectedStreams.add(streamHandler);
+        console.log(`\n👥 Connected streams: ${connectedStreams.size}\n`);
+
+        // Handle client disconnect
+        req.on('close', () => {
+            console.log('❌ SSE stream connection closed');
+            connectedStreams.delete(streamHandler);
+        });
+
+        res.on('error', () => {
+            console.log('⚠️ SSE stream error');
+            connectedStreams.delete(streamHandler);
+        });
+    }, { keepalive: true });
+});
+
+// GET /api/game/action - Handle game actions
 app.get("/api/game/action", (req: Request, res: Response) => {
     const { action, row, col } = req.query;
     const rowNum = parseInt(row as string);
@@ -151,46 +225,22 @@ app.get("/api/game/action", (req: Request, res: Response) => {
         return;
     }
 
-    // Set up SSE headers - keep stream open
-    res.set({
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
-    });
-    res.flushHeaders();
-
-    // Send board HTML update
-    sendDatastarElementPatch(res, renderBoard(gameState.visibleBoard), {
-        selector: '#game-board',
-        mode: 'inner'
-    });
-
     // Determine message based on game status
-    let message = '🎮 Playing...';
-    if (action === 'new') message = 'New game started!';
-    else if (action === 'reset') message = 'Game reset!';
-    else if (gameState.gameStatus === 'lost') message = '💥 Game Over!';
-    else if (gameState.gameStatus === 'won') message = '🎉 You won!';
+    let gameMessage = '🎮 Playing...';
+    if (action === 'new') gameMessage = 'New game started!';
+    else if (action === 'reset') gameMessage = 'Game reset!';
+    else if (gameState.gameStatus === 'lost') gameMessage = '💥 Game Over!';
+    else if (gameState.gameStatus === 'won') gameMessage = '🎉 You won!';
 
-    // Send signals update
-    sendDatastarSignalUpdate(res, {
+    // Return JSON response for the client
+    res.json({
         visibleBoard: gameState.visibleBoard,
         gameStatus: gameState.gameStatus,
-        message
+        gameMessage
     });
 
-    // Keep connection open for this client
-    connectedClients.add(res);
-
-    req.on('close', () => {
-        connectedClients.delete(res);
-        res.end();
-    });
-
-    res.on('error', () => {
-        connectedClients.delete(res);
-    });
+    // Broadcast to all connected SSE clients
+    broadcastGameStateUpdate(gameState);
 });
 
 // Serve static files from the SvelteKit build directory
@@ -198,7 +248,7 @@ app.use(express.static(join(__dirname, "../frontend/build")));
 
 // Fallback to index.html for SPA
 app.use((req: Request, res: Response) => {
-    res.sendFile(join(__dirname, "../frontend/build", "index.html"));
+    res.sendFile(join(__dirname, "index.html"));
 });
 
 app.listen(PORT, () => {

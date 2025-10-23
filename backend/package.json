@@ -1,9 +1,15 @@
 {
-  "dependencies": {
-    "express": "^5.1.0"
-  },
   "name": "backend",
   "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run server.ts",
+    "debug": "bun run --inspect-wait server.ts"
+  },
+  "dependencies": {
+    "@starfederation/datastar-sdk": "^1.0.0-RC.1",
+    "express": "^5.1.0"
+  },
   "devDependencies": {
     "@types/bun": "latest",
     "@types/express": "^5.0.3"

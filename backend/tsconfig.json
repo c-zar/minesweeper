@@ -4,8 +4,8 @@
     "lib": [
       "ES2020"
     ],
-    "moduleResolution": "node",
-    "module": "commonjs",
+    "moduleResolution": "nodenext",
+    "module": "nodenext",
     "outDir": "dist",
     "declaration": true,
     "declarationMap": true,
