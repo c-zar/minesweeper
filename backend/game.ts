@@ -198,20 +198,24 @@ export class MinesweeperGame {
         }
     }
 
-    resetGame(): GameState | null {
-        const oldGame = this.currentGame;
-        if (!oldGame) return null;
+    reset(rows?: number, cols?: number, mines?: number): GameState {
+        const prevGame = this.currentGame;
+
+        // Use previous settings if not provided
+        const r = rows ?? prevGame?.rows ?? 20;
+        const c = cols ?? prevGame?.cols ?? 20;
+        const m = mines ?? prevGame?.mines ?? 15;
 
         const gameState: GameState = {
             id: 'shared-game',
-            board: this.createEmptyBoard(oldGame.rows, oldGame.cols),
-            visibleBoard: this.createVisibleBoard(oldGame.rows, oldGame.cols),
+            board: this.createEmptyBoard(r, c),
+            visibleBoard: this.createVisibleBoard(r, c),
             gameStatus: 'playing',
             flaggedCells: new Set(),
             firstClick: true,
-            rows: oldGame.rows,
-            cols: oldGame.cols,
-            mines: oldGame.mines
+            rows: r,
+            cols: c,
+            mines: m
         };
 
         this.currentGame = gameState;
